@@ -41,10 +41,10 @@ RESULTS_BUCKET = os.environ.get("RESULTS_BUCKET")
 # =========================================================
 
 EXERCISE_MODEL_KEYS = {
-    "agachamento":      "modelo-de-classificacao-de-execucao-agachamento.pkl",
-    "biceps":           "modelo-de-classificacao-de-execucao-biceps.pkl",
-    "elevacao_lateral": "modelo-de-classificacao-de-execucao-elevacao-lateral.pkl",
-    "desenvolvimento":  "modelo-de-classificacao-de-execucao-desenvolvimento.pkl",
+    "agachamento":      "execucao-agachamento.pkl",
+    "biceps":           "execucao-biceps.pkl",
+    "elevacao_lateral": "execucao-elevacao-lateral.pkl",
+    "desenvolvimento":  "execucao-desenvolvimento.pkl",
 }
 
 # =========================================================
@@ -174,8 +174,8 @@ def lambda_handler(event, context):
         # CLASSIFICAÇÃO DO EXERCÍCIO
         # -----------------------------------------------------
 
-        exercise_model   = download_model("modelo-de-classificacao")
-        label_encoder    = download_model("modelo-de-classificacao.pkl")
+        exercise_model   = download_model("classificador-exercicio.pkl")
+        label_encoder    = download_model("rotulos-exercicio.pkl")
 
         exercise_encoded = exercise_model.predict(X)[0]
         exercise_name    = label_encoder.inverse_transform([exercise_encoded])[0]

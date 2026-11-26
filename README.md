@@ -54,7 +54,7 @@ aws cloudformation deploy `
 ### Upload dos modelos treinados para o bucket Models
 
 ```powershell
-aws s3 cp ../exercises-dataset/models/ s3://model-s3-{ID_DA_CONTA}/ --recursive
+aws s3 cp ../exercises-dataset/modelos/ s3://model-s3-{ID_DA_CONTA}/ --recursive --exclude "arquivo/*" --exclude "*.md"
 ```
 
 ### Upload do CSV mestre inicial (base para dataset incremental)
@@ -63,7 +63,7 @@ O CSV mestre (`master-dataset.csv`) cresce automaticamente a cada vídeo process
 Para inicializá-lo com os dados de treino já existentes:
 
 ```powershell
-aws s3 cp ../exercises-dataset/datasets/raw-dataset.csv s3://result-s3-{ID_DA_CONTA}/master-dataset.csv
+aws s3 cp ../exercises-dataset/dados/base-v2.csv s3://result-s3-{ID_DA_CONTA}/master-dataset.csv
 ```
 
 > **Nota:** Após o upload inicial, cada execução da Lambda processadora (YOLO)
@@ -377,9 +377,9 @@ aws cloudformation describe-stacks `
 Acesse `http://<IP_PUBLICO>:8888` com a senha definida no deploy (padrão: `alignfit2026`).
 
 O Jupyter abre direto na pasta `exercises-dataset/` com acesso a:
-- Scripts de treino (`adm/`, `buildClassifierExerciseModel/`)
-- Datasets (`datasets/`)
-- Modelos existentes (`models/`)
+- Scripts de treino (`pipeline/`)
+- Bases de keypoints (`dados/`)
+- Modelos existentes (`modelos/`)
 - Vídeos para processamento (`videos/`)
 
 ### Acessar o Grafana
@@ -424,7 +424,7 @@ O plugin **Infinity** já vem instalado. Para configurar o datasource:
 No terminal do Jupyter ou via SSH na instância:
 
 ```bash
-aws s3 cp models/ s3://model-s3-{ID_DA_CONTA}/ --recursive
+aws s3 cp modelos/ s3://model-s3-{ID_DA_CONTA}/ --recursive --exclude "arquivo/*" --exclude "*.md"
 ```
 
 ### Terminar a instância (evitar custos)
@@ -473,14 +473,14 @@ Usado pelo **Grafana** para dashboards e métricas do sistema.
 **Atualizado por:** Lambda `video-processor` (YOLO)
 
 Contém todos os keypoints extraídos de todos os vídeos já processados. A cada novo vídeo,
-as linhas são adicionadas ao final desse CSV. O formato é idêntico ao `raw-dataset.csv` do
+as linhas são adicionadas ao final desse CSV. O formato é idêntico ao `dados/base-v2.csv` do
 repositório `exercises-dataset`.
 
 Usado no **Jupyter Notebook** para re-treinamento de modelos com dados sempre atualizados:
 
 ```bash
 # Dentro do Jupyter — baixar o master-dataset atualizado
-aws s3 cp s3://result-s3-{ID_DA_CONTA}/master-dataset.csv datasets/user-raw-dataset.csv
+aws s3 cp s3://result-s3-{ID_DA_CONTA}/master-dataset.csv dados/master-dataset.csv
 ```
 
 ---

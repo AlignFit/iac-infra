@@ -248,7 +248,7 @@ Outputs:
 
   UploadModelsCommand:
     Description: Comando para subir modelos treinados para o bucket Models
-    Value: !Sub "aws s3 cp /home/ec2-user/exercises-dataset/models/ s3://model-s3-${AWS::AccountId}/ --recursive"
+    Value: !Sub "aws s3 cp /home/ec2-user/exercises-dataset/modelos/ s3://model-s3-${AWS::AccountId}/ --recursive --exclude 'arquivo/*' --exclude '*.md'"
 
   Terminate:
     Description: Deletar após terminar o treinamento (evitar custos)

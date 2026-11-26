@@ -49,7 +49,7 @@ RUN pip install --no-cache-dir --only-binary=:all: \
 COPY iac-infra/lambda/user_dataset_generator.py ${LAMBDA_TASK_ROOT}/user_dataset_generator.py
 
 # ── Copiar o modelo YOLO Pose
-COPY exercises-dataset/utils/yolov8n-pose.pt ${LAMBDA_TASK_ROOT}/yolov8n-pose.pt
+COPY exercises-dataset/yolo/yolov8n-pose.pt ${LAMBDA_TASK_ROOT}/yolov8n-pose.pt
 
 # ── Definir o handler
 CMD ["user_dataset_generator.lambda_handler"]
