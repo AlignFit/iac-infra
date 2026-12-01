@@ -31,7 +31,10 @@ echo "==> Instalando dependências da Layer ..."
 LAYER_PYTHON="$LAYER_DIR/python"
 mkdir -p "$LAYER_PYTHON"
 
-pip3 install --no-cache-dir \
+# O pip 21 do Amazon Linux ignora --python-version ao checar Requires-Python;
+# o pip atual respeita (o Python da EC2 é 3.9, a Lambda é 3.12).
+python3 -m pip install --upgrade --ignore-installed --quiet pip
+python3 -m pip install --no-cache-dir \
     --platform manylinux_2_28_x86_64 \
     --platform manylinux_2_17_x86_64 \
     --platform manylinux2014_x86_64 \
