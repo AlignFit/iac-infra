@@ -169,7 +169,7 @@ Resources:
     Type: AWS::Lambda::Function
     Properties:
       FunctionName: inference
-      Runtime: python3.11
+      Runtime: python3.12
       Handler: inference.lambda_handler
       Role: !Sub arn:aws:iam::${AWS::AccountId}:role/LabRole
       Code:

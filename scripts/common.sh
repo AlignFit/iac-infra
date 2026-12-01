@@ -155,9 +155,9 @@ run_remote_build() {
 
   step "Empacotando código-fonte para a EC2 de build"
   local bundle="$TMP_DIR/build-bundle.tar.gz"
-  local files=(iac-infra/Dockerfile iac-infra/lambda iac-infra/scripts/remote_build.sh)
+  local files=(iac-infra/Dockerfile iac-infra/lambda iac-infra/scripts/remote_build.sh "$(basename "$DATASET_DIR")/alignfit")
   [ "$target" != "inference" ] && files+=("$(basename "$DATASET_DIR")/yolo/yolov8n-pose.pt")
-  tar -czf "$bundle" -C "$WORKSPACE_DIR" --exclude='iac-infra/lambda/zip' "${files[@]}"
+  tar -czf "$bundle" -C "$WORKSPACE_DIR" --exclude='iac-infra/lambda/zip' --exclude='__pycache__' "${files[@]}"
   aws s3 cp "$(winpath "$bundle")" "s3://$SETUP_BUCKET/build/build-bundle.tar.gz" --only-show-errors
 
   cfn_deploy build.yml "$BUILD_STACK"
@@ -216,7 +216,7 @@ publish_inference_layer() {
   step "Publicando nova versão da Layer $LAYER_NAME"
   LAYER_ARN="$(awsq lambda publish-layer-version --layer-name "$LAYER_NAME" \
     --content "S3Bucket=$SETUP_BUCKET,S3Key=inference-layer.zip" \
-    --compatible-runtimes python3.11 --query LayerVersionArn --output text)"
+    --compatible-runtimes python3.12 --query LayerVersionArn --output text)"
   ok "Layer: $LAYER_ARN"
 }
 

@@ -41,8 +41,9 @@ do_build() {
 }
 
 do_handler() {
-  step "Enviando apenas inference.py"
-  make_zip "$IAC_DIR/lambda/inference.py" "$IAC_DIR/lambda/zip/inference.zip"
+  step "Enviando apenas o handler (inference.py + alignfit)"
+  python "$(winpath "$IAC_DIR/lambda/empacotar_inference.py")" \
+    "$(winpath "$DATASET_DIR/alignfit")" "$(winpath "$IAC_DIR/lambda/zip/inference.zip")"
   aws s3 cp "$(winpath "$IAC_DIR/lambda/zip/inference.zip")" "s3://$SETUP_BUCKET/inference.zip" --only-show-errors
   latest_layer_arn; update_inference_lambda
 }

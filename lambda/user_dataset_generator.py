@@ -29,9 +29,6 @@ MODEL_PATH = "/var/task/yolov8n-pose.pt"
 # Processar 1 frame a cada N frames
 FRAME_SKIP = 5
 
-# Confiança mínima para aceitar um keypoint
-MIN_KEYPOINT_CONF = 0.5
-
 # =========================================================
 # KEYPOINTS
 # =========================================================
@@ -65,24 +62,6 @@ print("INFO | Carregando YOLO Pose")
 model = YOLO(MODEL_PATH)
 
 print("INFO | Modelo carregado")
-
-# =========================================================
-# SELECIONAR PESSOA PRINCIPAL
-# Retorna o índice da pessoa com maior área de bounding box
-# (a mais próxima da câmera / mais central no frame)
-# =========================================================
-
-def select_main_person(result):
-    if result.boxes is None or len(result.boxes.xyxy) == 0:
-        return 0
-
-    areas = []
-
-    for box in result.boxes.xyxy.cpu().numpy():
-        x1, y1, x2, y2 = box[:4]
-        areas.append((x2 - x1) * (y2 - y1))
-
-    return int(areas.index(max(areas)))
 
 # =========================================================
 # PROCESSAMENTO
@@ -146,50 +125,25 @@ def process_video(video_path, consentido=False):
             frame_id += 1
             continue
 
-        keypoints      = result.keypoints.xy.cpu().numpy()
-        keypoints_conf = result.keypoints.conf.cpu().numpy() \
-            if result.keypoints.conf is not None else None
-
         # =================================================
-        # SELECIONAR APENAS A PESSOA PRINCIPAL
-        # =================================================
-
-        main_idx = select_main_person(result)
-
-        if main_idx >= len(keypoints):
-            frame_id += 1
-            continue
-
-        person_keypoints = keypoints[main_idx]
-        person_conf      = keypoints_conf[main_idx] \
-            if keypoints_conf is not None else None
-
-        row = {
-            "video":     video_name,
-            "frame":     frame_id,
-            "person_id": 0,
-        }
-
-        # =================================================
-        # KEYPOINTS NORMALIZADOS (com filtro de confiança)
+        # KEYPOINTS DE TODAS AS PESSOAS, IGUAL AO TREINO
+        # Coordenadas normalizadas, sem filtro de confiança, uma linha
+        # por pessoa (person_id). A escolha da pessoa principal é feita
+        # na inferência pelo mesmo código do treino
+        # (alignfit.atributos.selecionar_pessoa_principal).
         # =================================================
 
-        for kp_id, (x, y) in enumerate(person_keypoints):
-
-            body_part = KEYPOINT_NAMES[kp_id]
-
-            conf = float(person_conf[kp_id]) \
-                if person_conf is not None else 1.0
-
-            if conf >= MIN_KEYPOINT_CONF:
+        for person_id, person_keypoints in enumerate(result.keypoints.xy.cpu().numpy()):
+            row = {
+                "video":     video_name,
+                "frame":     frame_id,
+                "person_id": person_id,
+            }
+            for kp_id, (x, y) in enumerate(person_keypoints):
+                body_part = KEYPOINT_NAMES[kp_id]
                 row[f"{body_part}_x"] = float(x / width)
                 row[f"{body_part}_y"] = float(y / height)
-            else:
-                # Keypoint com baixa confiança → marcado como ausente
-                row[f"{body_part}_x"] = None
-                row[f"{body_part}_y"] = None
-
-        all_data.append(row)
+            all_data.append(row)
 
         frame_id += 1
 

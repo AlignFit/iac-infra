@@ -80,6 +80,12 @@ aws s3 cp ./lambda/zip/get_result.zip s3://setup-bucket-{ID_DA_CONTA}/get_result
 > **⚠️ IMPORTANTE:** A Lambda `inference` usa `joblib`, `numpy`, `pandas`, `scikit-learn` e `xgboost`.
 > Essas bibliotecas não vêm no runtime do Lambda e juntas excedem o limite de 250MB de ZIP.
 > A solução é usar uma **Lambda Layer** para as dependências.
+>
+> **Modelos v4:** a Lambda usa o mesmo código de atributos do treino (pacote `alignfit`
+> do `exercises-dataset`, empacotado junto no `inference.zip` por `lambda/empacotar_inference.py`)
+> e roda em **Python 3.12**. A Layer usa as **mesmas versões do treino** (numpy 2.4.4, pandas 3.0.2,
+> scikit-learn 1.8.0, xgboost-cpu 3.2.0, joblib 1.5.3): os `.pkl` não abrem com versões
+> diferentes. Se o `exercises-dataset/requirements.txt` mudar, atualize o `build_inference_zip.sh`.
 
 ### Opção recomendada — Build na EC2 (Amazon Linux 2023)
 
@@ -125,8 +131,8 @@ sudo ./build_inference_zip.sh
 ```
 
 O script gera:
-- `zip/inference-layer.zip` — Layer com joblib, numpy, pandas, scikit-learn, xgboost (~70MB comprimido)
-- `zip/inference.zip` — Apenas o `inference.py` (~3KB)
+- `zip/inference-layer.zip` — Layer com joblib, numpy, pandas, scikit-learn, xgboost-cpu (~215MB descompactada)
+- `zip/inference.zip` — `inference.py` + pacote `alignfit`
 
 #### 4.5 Upload e publicação da Layer
 
@@ -138,7 +144,7 @@ aws s3 cp zip/inference-layer.zip s3://setup-bucket-$(aws sts get-caller-identit
 aws lambda publish-layer-version \
   --layer-name inference-deps \
   --content S3Bucket=setup-bucket-$(aws sts get-caller-identity --query Account --output text),S3Key=inference-layer.zip \
-  --compatible-runtimes python3.11
+  --compatible-runtimes python3.12
 ```
 
 **Anote o `LayerVersionArn`** retornado (ex: `arn:aws:lambda:us-east-1:936463224880:layer:inference-deps:1`).

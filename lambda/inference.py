@@ -4,12 +4,14 @@ Lambda de Inferência — AlignFit
 Fluxo:
   1. Recebe evento SQS disparado pelo EventBridge (objeto criado no bucket Trusted)
   2. Faz download do CSV de keypoints
-  3. Extrai as mesmas features usadas no treinamento (média, std, min, max)
-  4. Carrega o modelo de classificação de exercício + encoder
+  3. Calcula os mesmos atributos do treino (pessoa principal + medidas
+     biomecânicas + coordenadas), com o código do pacote alignfit, que vai
+     empacotado junto com este handler
+  4. Carrega o modelo de classificação de exercício
   5. Identifica o exercício
   6. Carrega o modelo de execução específico do exercício
   7. Classifica a execução como correta ou errada
-  8. Salva o resultado em JSON no bucket Results (individual + incremental)
+  8. Salva o resultado em JSON no bucket Results
 """
 
 # =========================================================
@@ -23,8 +25,11 @@ from datetime import datetime, timezone
 
 import boto3
 import joblib
-import numpy as np
 import pandas as pd
+
+# Mesmo código de atributos e de modelos usado no treino (exercises-dataset)
+from alignfit.atributos import atributos_completos
+import alignfit.modelos  # noqa: F401  (classes necessárias para abrir os .pkl)
 
 # =========================================================
 # AWS — via variáveis de ambiente (definidas no CFN)
@@ -64,27 +69,10 @@ def download_model(key: str):
     return joblib.load(cache_path)
 
 
-def extract_features(df: pd.DataFrame) -> np.ndarray:
-    """
-    Extrai as mesmas features usadas no treinamento:
-    média, desvio padrão, mínimo e máximo dos keypoints por vídeo.
-    """
-    feature_cols = [
-        col for col in df.columns
-        if col.endswith("_x") or col.endswith("_y")
-    ]
-
-    # Agrupa por vídeo (cada CSV tem um único vídeo, mas mantemos a lógica robusta)
-    grouped = df.groupby("video")[feature_cols]
-
-    row = (
-        grouped.mean().iloc[0].tolist()
-        + grouped.std().fillna(0).iloc[0].tolist()
-        + grouped.min().iloc[0].tolist()
-        + grouped.max().iloc[0].tolist()
-    )
-
-    return np.array([row])
+def extract_features(df: pd.DataFrame) -> pd.DataFrame:
+    """Atributos do vídeo: pessoa principal + medidas biomecânicas +
+    coordenadas (409 colunas), exatamente como no treino."""
+    return atributos_completos(df)
 
 
 def descartar_keypoints(bucket: str, key: str):
@@ -167,11 +155,8 @@ def lambda_handler(event, context):
         # CLASSIFICAÇÃO DO EXERCÍCIO
         # -----------------------------------------------------
 
-        exercise_model   = download_model("classificador-exercicio.pkl")
-        label_encoder    = download_model("rotulos-exercicio.pkl")
-
-        exercise_encoded = exercise_model.predict(X)[0]
-        exercise_name    = label_encoder.inverse_transform([exercise_encoded])[0]
+        exercise_model = download_model("classificador-exercicio.pkl")
+        exercise_name  = str(exercise_model.predict(X)[0])
 
         print(f"INFO | Exercício identificado | {exercise_name}")
 
