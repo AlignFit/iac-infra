@@ -87,8 +87,16 @@ def extract_features(df: pd.DataFrame) -> np.ndarray:
     return np.array([row])
 
 
+def descartar_keypoints(bucket: str, key: str):
+    """Sem consentimento do usuário, o CSV de keypoints é apagado após a análise."""
+    if "/com-consentimento/" in key:
+        return
+    s3.delete_object(Bucket=bucket, Key=key)
+    print(f"INFO | Keypoints apagados (sem consentimento) | s3://{bucket}/{key}")
+
+
 def save_result(file_id: str, result: dict):
-    """Salva o resultado individual + append no histórico incremental."""
+    """Salva o resultado individual em results/{file_id}.json."""
 
     # ─── Resultado individual (usado pelo polling do frontend) ───
     result_key = f"results/{file_id}.json"
@@ -102,25 +110,9 @@ def save_result(file_id: str, result: dict):
 
     print(f"INFO | Resultado salvo | s3://{RESULTS_BUCKET}/{result_key}")
 
-    # ─── Histórico incremental (usado pelo Grafana) ─────────────
-    HISTORY_KEY = "results/historico.json"
-
-    try:
-        obj = s3.get_object(Bucket=RESULTS_BUCKET, Key=HISTORY_KEY)
-        history = json.loads(obj["Body"].read().decode("utf-8"))
-    except Exception:
-        history = []
-
-    history.append(result)
-
-    s3.put_object(
-        Bucket=RESULTS_BUCKET,
-        Key=HISTORY_KEY,
-        Body=json.dumps(history, ensure_ascii=False, indent=2),
-        ContentType="application/json",
-    )
-
-    print(f"INFO | Histórico atualizado | {len(history)} registros")
+    # O histórico não é mais um arquivo único (que perdia registros quando
+    # duas Lambdas gravavam ao mesmo tempo): a Lambda get-history junta os
+    # results/{file_id}.json na leitura.
 
 # =========================================================
 # HANDLER
@@ -160,6 +152,7 @@ def lambda_handler(event, context):
                 "status":   "error",
                 "mensagem": "Nenhum keypoint detectado no vídeo.",
             })
+            descartar_keypoints(bucket_name, object_key)
             continue
 
         # -----------------------------------------------------
@@ -195,6 +188,7 @@ def lambda_handler(event, context):
                 "execucao":   None,
                 "mensagem":   f"Exercício identificado, mas modelo de execução para '{exercise_name}' ainda não está disponível.",
             })
+            descartar_keypoints(bucket_name, object_key)
             continue
 
         exec_model_key = EXERCISE_MODEL_KEYS[exercise_name]
@@ -236,5 +230,6 @@ def lambda_handler(event, context):
         }
 
         save_result(file_id, result)
+        descartar_keypoints(bucket_name, object_key)
 
     print("INFO | Inferência finalizada")

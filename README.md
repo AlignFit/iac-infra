@@ -57,19 +57,6 @@ aws cloudformation deploy `
 aws s3 cp ../exercises-dataset/modelos/ s3://model-s3-{ID_DA_CONTA}/ --recursive --exclude "arquivo/*" --exclude "*.md"
 ```
 
-### Upload do CSV mestre inicial (base para dataset incremental)
-
-O CSV mestre (`master-dataset.csv`) cresce automaticamente a cada vídeo processado.
-Para inicializá-lo com os dados de treino já existentes:
-
-```powershell
-aws s3 cp ../exercises-dataset/dados/base-v2.csv s3://result-s3-{ID_DA_CONTA}/master-dataset.csv
-```
-
-> **Nota:** Após o upload inicial, cada execução da Lambda processadora (YOLO)
-> adiciona automaticamente as novas linhas ao `master-dataset.csv` no bucket Result.
-> Baixe no Jupyter para re-treinamento dos modelos.
-
 ---
 
 ## 3. Subir os ZIPs das Lambdas simples (upload + get_result)
@@ -386,16 +373,15 @@ O Jupyter abre direto na pasta `exercises-dataset/` com acesso a:
 
 Acesse `http://<IP_PUBLICO>:3000` com as credenciais padrão (`admin` / `admin`).
 
-O plugin **Infinity** já vem instalado. Para configurar o datasource:
+O plugin **Infinity** já vem instalado e o datasource "AlignFit Historico" é criado apontando
+para `GET /history` da API (parâmetro `HistoryApiUrl`, preenchido pelo `scripts/deploy.sh`).
 
-1. Vá em **Connections → Data sources → Add data source → Infinity**
-2. Configure uma query do tipo **JSON** apontando para:
-   - URL: A presigned URL do S3, ou use o AWS SDK via backend
-   - Alternativa simples: copie o `historico.json` para a EC2 periodicamente:
-     ```bash
-     aws s3 cp s3://result-s3-{ID_DA_CONTA}/results/historico.json /tmp/historico.json
-     ```
-   - E aponte o Infinity para `file:///tmp/historico.json`
+1. Para importar o painel, troque o marcador pela URL da API e importe o JSON:
+   ```bash
+   HIST=$(aws cloudformation describe-stacks --stack-name ApiAlignFitStack      --query "Stacks[0].Outputs[?OutputKey=='HistoryApiUrl'].OutputValue" --output text)
+   sed "s#__HISTORY_API_URL__#$HIST#g" grafana/alignfit-dashboard.json > /tmp/dashboard.json
+   ```
+2. Em **Dashboards → Import**, envie o `/tmp/dashboard.json`.
 3. Crie dashboards com as métricas:
    - Total de análises realizadas
    - Exercícios mais enviados
@@ -437,51 +423,47 @@ aws cloudformation delete-stack --stack-name "TrainingAlignFitStack"
 
 ---
 
-## Dados Incrementais
+## Resultados e privacidade dos vídeos
 
-O sistema mantém dois arquivos incrementais que crescem a cada execução:
+### Resultados — `results/{file_id}.json`
 
-### JSON Incremental — `results/historico.json`
+**Bucket:** `result-s3-{ID_DA_CONTA}` · **Gravado por:** Lambda `inference`
 
-**Bucket:** `result-s3-{ID_DA_CONTA}`
-**Atualizado por:** Lambda `inference`
-
-Cada vez que um vídeo é analisado, o resultado (exercício, execução, timestamp) é adicionado
-a esse arquivo. Estrutura:
+Cada análise gera um arquivo próprio, lido pelo site (`GET /result/{file_id}`). O histórico
+usado pelo Grafana é montado na leitura pela Lambda `get-history` (`GET /history`), que junta
+todos os `results/*.json`. Não há mais um arquivo único reescrito a cada análise: ele perdia
+registros quando duas análises terminavam ao mesmo tempo, e era de leitura pública.
 
 ```json
-[
-  {
-    "file_id": "uuid",
-    "status": "success",
-    "exercicio": "desenvolvimento",
-    "execucao": "correta",
-    "mensagem": "...",
-    "timestamp": "2026-06-28T15:30:00+00:00",
-    "data": "2026-06-28",
-    "hora": "15:30:00"
-  },
-  ...
-]
+{
+  "file_id": "uuid",
+  "status": "success",
+  "exercicio": "desenvolvimento",
+  "execucao": "correta",
+  "mensagem": "...",
+  "timestamp": "2026-06-28T15:30:00+00:00",
+  "data": "2026-06-28",
+  "hora": "15:30:00"
+}
 ```
 
-Usado pelo **Grafana** para dashboards e métricas do sistema.
+### Consentimento de uso do vídeo
 
-### CSV Incremental — `master-dataset.csv`
+Antes de enviar, o usuário pode autorizar (opcional) que o vídeo seja guardado para melhorar
+os modelos. A escolha define a pasta do vídeo no bucket Raw:
 
-**Bucket:** `result-s3-{ID_DA_CONTA}`
-**Atualizado por:** Lambda `video-processor` (YOLO)
+| Escolha | Pasta | O que acontece |
+|---|---|---|
+| Autorizou | `videos/com-consentimento/` | o vídeo fica guardado para validação e rotulagem pela equipe |
+| Não autorizou | `videos/sem-consentimento/` | o vídeo é apagado pela Lambda `video-processor` logo após a extração dos keypoints, e os keypoints (`datasets/sem-consentimento/` no bucket Client) pela Lambda `inference` logo após a análise; se algo falhar, regras de ciclo de vida apagam os dois em 1 dia |
 
-Contém todos os keypoints extraídos de todos os vídeos já processados. A cada novo vídeo,
-as linhas são adicionadas ao final desse CSV. O formato é idêntico ao `dados/base-v2.csv` do
-repositório `exercises-dataset`.
+Quem autorizou pode mudar de ideia: o botão **Apagar meu vídeo**, na tela de resultado, chama
+`DELETE /video/{file_id}` (Lambda `delete-video`), que remove o vídeo do bucket Raw e os keypoints
+do bucket Client. O resultado da análise é mantido.
 
-Usado no **Jupyter Notebook** para re-treinamento de modelos com dados sempre atualizados:
-
-```bash
-# Dentro do Jupyter — baixar o master-dataset atualizado
-aws s3 cp s3://result-s3-{ID_DA_CONTA}/master-dataset.csv dados/master-dataset.csv
-```
+Vídeos de usuários **não entram automaticamente no treino**: não se sabe se a execução estava
+correta. Os vídeos autorizados só são usados depois de revisados e rotulados pela equipe.
+(O antigo `master-dataset.csv`, que acrescentava os keypoints de todo vídeo enviado, foi removido.)
 
 ---
 

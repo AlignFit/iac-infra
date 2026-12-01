@@ -50,6 +50,50 @@ Resources:
             Fn::ImportValue: ResultsBucketName
 
   ###########################################################
+  # LAMBDA — Histórico de análises (Grafana)
+  ###########################################################
+
+  GetHistoryFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: get-history
+      Runtime: python3.11
+      Handler: get_history.lambda_handler
+      Role: !Sub arn:aws:iam::${AWS::AccountId}:role/LabRole
+      Code:
+        S3Bucket: !Ref SetupBucket
+        S3Key: get_history.zip
+      Timeout: 30
+      MemorySize: 256
+      Environment:
+        Variables:
+          RESULTS_BUCKET:
+            Fn::ImportValue: ResultsBucketName
+
+  ###########################################################
+  # LAMBDA — Apagar vídeo autorizado (pedido do usuário)
+  ###########################################################
+
+  DeleteVideoFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: delete-video
+      Runtime: python3.11
+      Handler: delete_video.lambda_handler
+      Role: !Sub arn:aws:iam::${AWS::AccountId}:role/LabRole
+      Code:
+        S3Bucket: !Ref SetupBucket
+        S3Key: delete_video.zip
+      Timeout: 10
+      MemorySize: 256
+      Environment:
+        Variables:
+          RAW_BUCKET:
+            Fn::ImportValue: RawBucketName
+          CLIENT_BUCKET:
+            Fn::ImportValue: ClientBucketName
+
+  ###########################################################
   # API GATEWAY
   ###########################################################
 
@@ -187,17 +231,122 @@ Resources:
       Principal: apigateway.amazonaws.com
       SourceArn: !Sub arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${UploadApi}/*/GET/result/*
 
+  # -------------------------------------------------------
+  # /history  (histórico de análises para o Grafana)
+  # -------------------------------------------------------
+
+  HistoryResource:
+    Type: AWS::ApiGateway::Resource
+    Properties:
+      RestApiId: !Ref UploadApi
+      ParentId: !GetAtt UploadApi.RootResourceId
+      PathPart: history
+
+  GetHistoryMethod:
+    Type: AWS::ApiGateway::Method
+    Properties:
+      RestApiId: !Ref UploadApi
+      ResourceId: !Ref HistoryResource
+      HttpMethod: GET
+      AuthorizationType: NONE
+      Integration:
+        Type: AWS_PROXY
+        IntegrationHttpMethod: POST
+        Uri: !Sub
+          - arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${Fn}/invocations
+          - Fn: !GetAtt GetHistoryFunction.Arn
+
+  GetHistoryLambdaPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref GetHistoryFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${UploadApi}/*/GET/history
+
+  # -------------------------------------------------------
+  # /video/{file_id}  (usuário apaga o vídeo autorizado)
+  # -------------------------------------------------------
+
+  VideoResource:
+    Type: AWS::ApiGateway::Resource
+    Properties:
+      RestApiId: !Ref UploadApi
+      ParentId: !GetAtt UploadApi.RootResourceId
+      PathPart: video
+
+  VideoFileIdResource:
+    Type: AWS::ApiGateway::Resource
+    Properties:
+      RestApiId: !Ref UploadApi
+      ParentId: !Ref VideoResource
+      PathPart: "{file_id}"
+
+  DeleteVideoMethod:
+    Type: AWS::ApiGateway::Method
+    Properties:
+      RestApiId: !Ref UploadApi
+      ResourceId: !Ref VideoFileIdResource
+      HttpMethod: DELETE
+      AuthorizationType: NONE
+      Integration:
+        Type: AWS_PROXY
+        IntegrationHttpMethod: POST
+        Uri: !Sub
+          - arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${Fn}/invocations
+          - Fn: !GetAtt DeleteVideoFunction.Arn
+
+  # OPTIONS /video/{file_id}  (CORS pre-flight)
+  VideoOptionsMethod:
+    Type: AWS::ApiGateway::Method
+    Properties:
+      RestApiId: !Ref UploadApi
+      ResourceId: !Ref VideoFileIdResource
+      HttpMethod: OPTIONS
+      AuthorizationType: NONE
+      Integration:
+        Type: MOCK
+        RequestTemplates:
+          application/json: '{"statusCode": 200}'
+        IntegrationResponses:
+          - StatusCode: "200"
+            ResponseParameters:
+              method.response.header.Access-Control-Allow-Origin: "'*'"
+              method.response.header.Access-Control-Allow-Methods: "'DELETE,OPTIONS'"
+              method.response.header.Access-Control-Allow-Headers: "'Content-Type'"
+            ResponseTemplates:
+              application/json: ""
+      MethodResponses:
+        - StatusCode: "200"
+          ResponseParameters:
+            method.response.header.Access-Control-Allow-Origin: true
+            method.response.header.Access-Control-Allow-Methods: true
+            method.response.header.Access-Control-Allow-Headers: true
+
+  DeleteVideoLambdaPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref DeleteVideoFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${UploadApi}/*/DELETE/video/*
+
   ###########################################################
   # DEPLOYMENT
   ###########################################################
 
-  UploadApiDeployment:
+  # Nome com sufixo de versão: ao mudar as rotas, um novo nome força o
+  # CloudFormation a criar outra implantação (senão /history não entra no ar).
+  UploadApiDeploymentV2:
     Type: AWS::ApiGateway::Deployment
     DependsOn:
       - UploadMethod
       - UploadOptionsMethod
       - GetResultMethod
       - ResultOptionsMethod
+      - GetHistoryMethod
+      - DeleteVideoMethod
+      - VideoOptionsMethod
     Properties:
       RestApiId: !Ref UploadApi
 
@@ -206,7 +355,7 @@ Resources:
     Properties:
       StageName: prod
       RestApiId: !Ref UploadApi
-      DeploymentId: !Ref UploadApiDeployment
+      DeploymentId: !Ref UploadApiDeploymentV2
 
 Outputs:
   UploadApiId:
@@ -219,3 +368,7 @@ Outputs:
   ResultApiUrl:
     Description: Endpoint para consultar resultado da análise
     Value: !Sub https://${UploadApi}.execute-api.${AWS::Region}.amazonaws.com/prod/result/{file_id}
+
+  HistoryApiUrl:
+    Description: Endpoint com o histórico de análises (fonte de dados do Grafana)
+    Value: !Sub https://${UploadApi}.execute-api.${AWS::Region}.amazonaws.com/prod/history

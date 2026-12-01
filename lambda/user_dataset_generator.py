@@ -18,7 +18,6 @@ s3 = boto3.client("s3")
 
 RAW_BUCKET     = os.environ.get("RAW_BUCKET")
 TRUSTED_BUCKET = os.environ.get("TRUSTED_BUCKET")
-RESULTS_BUCKET = os.environ.get("RESULTS_BUCKET")
 
 # =========================================================
 # CONFIGURAÇÕES
@@ -89,7 +88,7 @@ def select_main_person(result):
 # PROCESSAMENTO
 # =========================================================
 
-def process_video(video_path):
+def process_video(video_path, consentido=False):
 
     video_name = os.path.basename(video_path)
 
@@ -226,41 +225,12 @@ def process_video(video_path):
     # ENVIAR CSV PARA TRUSTED
     # =====================================================
 
-    trusted_key = f"datasets/{video_name}.csv"
+    # A pasta acompanha o consentimento: sem consentimento, os keypoints são
+    # apagados pela Lambda de inferência logo após a análise.
+    pasta = "com-consentimento" if consentido else "sem-consentimento"
+    trusted_key = f"datasets/{pasta}/{video_name}.csv"
 
     s3.upload_file(output_csv, TRUSTED_BUCKET, trusted_key)
-
-    # =====================================================
-    # ATUALIZAR CSV MESTRE INCREMENTAL
-    # =====================================================
-
-    # Salvo no bucket de resultados (result-s3) para manter
-    # separado dos CSVs de inferência no Client bucket.
-    MASTER_CSV_KEY = "master-dataset.csv"
-
-    try:
-        master_tmp = f"/tmp/master-dataset.csv"
-        s3.download_file(RESULTS_BUCKET, MASTER_CSV_KEY, master_tmp)
-        master_df = pd.read_csv(master_tmp)
-        master_df = pd.concat([master_df, df], ignore_index=True)
-        print(f"INFO | CSV mestre atualizado | +{len(df)} linhas → total {len(master_df)}")
-    except Exception:
-        # Primeira execução — CSV mestre não existe ainda, usar df atual
-        master_df = df
-        print(f"INFO | CSV mestre criado | {len(master_df)} linhas")
-
-    master_csv_path = f"/tmp/master-dataset-out.csv"
-    master_df.to_csv(master_csv_path, index=False)
-    s3.upload_file(master_csv_path, RESULTS_BUCKET, MASTER_CSV_KEY)
-
-    try:
-        os.remove(master_tmp)
-    except (OSError, UnboundLocalError):
-        pass
-    try:
-        os.remove(master_csv_path)
-    except OSError:
-        pass
 
     # =====================================================
     # CLEANUP TEMPORÁRIO
@@ -307,9 +277,17 @@ def lambda_handler(event, context):
         s3.download_file(bucket_name, object_key, local_video)
 
         try:
-            process_video(local_video)
+            process_video(local_video, "/com-consentimento/" in object_key)
         except Exception as e:
             print(f"ERRO | Falha ao processar {video_name} | {e}")
             raise  # Re-raise para acionar a DLQ após 3 tentativas
+
+        # Sem consentimento: o vídeo é apagado logo após a extração dos
+        # keypoints. Com consentimento: permanece em videos/com-consentimento/
+        # para validação posterior pela equipe. (Se o processamento falhar,
+        # a regra de ciclo de vida do bucket Raw apaga o vídeo em 1 dia.)
+        if "/com-consentimento/" not in object_key:
+            s3.delete_object(Bucket=bucket_name, Key=object_key)
+            print(f"INFO | Video apagado (sem consentimento) | s3://{bucket_name}/{object_key}")
 
     print("INFO | Processamento finalizado")

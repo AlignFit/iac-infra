@@ -26,6 +26,13 @@ Parameters:
     Description: URL HTTPS do repositório Git
     Default: https://github.com/AlignFit/exercises-dataset.git
 
+  HistoryApiUrl:
+    Type: String
+    Default: ""
+    Description: >
+      Endpoint GET /history da API (saída HistoryApiUrl da stack da API).
+      É a fonte de dados do Grafana.
+
   JupyterPassword:
     Type: String
     Description: Senha para acessar o Jupyter Notebook
@@ -120,7 +127,7 @@ Resources:
               access: proxy
               isDefault: true
               jsonData:
-                url: https://result-s3-${AWS::AccountId}.s3.us-east-1.amazonaws.com
+                url: ${HistoryApiUrl}
           DSEOF
 
           cat > /etc/grafana/provisioning/dashboards/alignfit.yaml <<DBEOF
@@ -139,7 +146,7 @@ Resources:
 
           # Baixar a dashboard do repositório (já estará na EC2 via git clone)
           # Por ora, criar inline a partir do template
-          curl -sL https://result-s3-${AWS::AccountId}.s3.us-east-1.amazonaws.com/results/historico.json -o /dev/null || true
+          curl -sL "${HistoryApiUrl}" -o /dev/null || true
 
           # Habilitar e iniciar Grafana
           systemctl daemon-reload

@@ -15,6 +15,16 @@ Resources:
         EventBridgeConfiguration:
           EventBridgeEnabled: true
 
+      # Rede de segurança para a política de consentimento: vídeos sem
+      # consentimento são apagados pela Lambda após a análise; se o
+      # processamento falhar, esta regra os apaga em 1 dia.
+      LifecycleConfiguration:
+        Rules:
+          - Id: ApagarVideosSemConsentimento
+            Status: Enabled
+            Prefix: videos/sem-consentimento/
+            ExpirationInDays: 1
+
       CorsConfiguration:
         CorsRules:
           - AllowedOrigins:
@@ -30,12 +40,21 @@ Resources:
           Value: RawBucket
 
   # -------------------------------------------------------
-  # CSVs de keypoints extraídos pelo YOLO + CSV mestre incremental
+  # CSVs de keypoints extraídos pelo YOLO
   # -------------------------------------------------------
   ClientBucket:
     Type: AWS::S3::Bucket
     Properties:
       BucketName: !Sub client-s3-${AWS::AccountId}
+
+      # Keypoints sem consentimento: apagados pela Lambda de inferência;
+      # esta regra cobre os casos em que a inferência falha.
+      LifecycleConfiguration:
+        Rules:
+          - Id: ApagarKeypointsSemConsentimento
+            Status: Enabled
+            Prefix: datasets/sem-consentimento/
+            ExpirationInDays: 1
 
       NotificationConfiguration:
         EventBridgeConfiguration:
@@ -85,20 +104,6 @@ Resources:
       Tags:
         - Key: Name
           Value: ResultsBucket
-
-  # Política de leitura pública apenas para results/historico.json
-  ResultsBucketPolicy:
-    Type: AWS::S3::BucketPolicy
-    Properties:
-      Bucket: !Ref ResultsBucket
-      PolicyDocument:
-        Version: "2012-10-17"
-        Statement:
-          - Sid: PublicReadHistorico
-            Effect: Allow
-            Principal: "*"
-            Action: s3:GetObject
-            Resource: !Sub arn:aws:s3:::result-s3-${AWS::AccountId}/results/historico.json
 
 Outputs:
   RawBucketName:

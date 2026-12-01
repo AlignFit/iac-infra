@@ -51,7 +51,7 @@
           "root_selector": "",
           "source": "url",
           "type": "json",
-          "url": "https://result-s3-936463224880.s3.us-east-1.amazonaws.com/results/historico.json",
+          "url": "__HISTORY_API_URL__",
           "url_options": { "method": "GET" }
         }
       ]
@@ -88,7 +88,7 @@
           "root_selector": "",
           "source": "url",
           "type": "json",
-          "url": "https://result-s3-936463224880.s3.us-east-1.amazonaws.com/results/historico.json",
+          "url": "__HISTORY_API_URL__",
           "url_options": { "method": "GET" }
         }
       ],
@@ -140,7 +140,7 @@
           "root_selector": "",
           "source": "url",
           "type": "json",
-          "url": "https://result-s3-936463224880.s3.us-east-1.amazonaws.com/results/historico.json",
+          "url": "__HISTORY_API_URL__",
           "url_options": { "method": "GET" }
         }
       ],
@@ -189,7 +189,7 @@
           "root_selector": "",
           "source": "url",
           "type": "json",
-          "url": "https://result-s3-936463224880.s3.us-east-1.amazonaws.com/results/historico.json",
+          "url": "__HISTORY_API_URL__",
           "url_options": { "method": "GET" }
         }
       ],
@@ -233,7 +233,7 @@
           "root_selector": "",
           "source": "url",
           "type": "json",
-          "url": "https://result-s3-936463224880.s3.us-east-1.amazonaws.com/results/historico.json",
+          "url": "__HISTORY_API_URL__",
           "url_options": { "method": "GET" }
         }
       ],
@@ -334,7 +334,7 @@
           "root_selector": "",
           "source": "url",
           "type": "json",
-          "url": "https://result-s3-936463224880.s3.us-east-1.amazonaws.com/results/historico.json",
+          "url": "__HISTORY_API_URL__",
           "url_options": { "method": "GET" }
         }
       ]

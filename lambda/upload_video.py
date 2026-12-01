@@ -55,9 +55,19 @@ def lambda_handler(event, context):
         # GERAR FILE ID E PRESIGNED URL
         # -------------------------------------------------
 
+        # Consentimento de uso do vídeo, informado pelo usuário no site.
+        # com-consentimento: o vídeo fica guardado para validação posterior
+        # sem-consentimento: o vídeo é apagado após a análise
+        try:
+            body = json.loads(event.get("body") or "{}")
+        except (TypeError, ValueError):
+            body = {}
+        consentimento = body.get("consentimento") is True
+        pasta = "com-consentimento" if consentimento else "sem-consentimento"
+
         file_id = str(uuid.uuid4())
 
-        object_key = f"videos/{file_id}.mp4"
+        object_key = f"videos/{pasta}/{file_id}.mp4"
 
         presigned_url = s3.generate_presigned_url(
             "put_object",
@@ -76,6 +86,7 @@ def lambda_handler(event, context):
                 "upload_url": presigned_url,
                 "file_id": file_id,
                 "object_key": object_key,
+                "consentimento": consentimento,
             })
         }
 
