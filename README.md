@@ -59,7 +59,7 @@ aws s3 cp ../exercises-dataset/modelos/ s3://model-s3-{ID_DA_CONTA}/ --recursive
 
 ---
 
-## 3. Subir os ZIPs das Lambdas simples (upload + get_result)
+## 3. Subir os ZIPs das Lambdas simples (upload, get_result, get_history, delete_video)
 
 Essas duas Lambdas usam apenas `boto3` (já incluso no runtime Python do Lambda) e não precisam de dependências extras.
 
@@ -67,10 +67,14 @@ Essas duas Lambdas usam apenas `boto3` (já incluso no runtime Python do Lambda)
 # Empacotar (rode dentro da pasta iac-infra)
 Compress-Archive -Path lambda\upload_video.py   -DestinationPath lambda\zip\upload_video.zip   -Force
 Compress-Archive -Path lambda\get_result.py     -DestinationPath lambda\zip\get_result.zip     -Force
+Compress-Archive -Path lambda\get_history.py    -DestinationPath lambda\zip\get_history.zip    -Force
+Compress-Archive -Path lambda\delete_video.py   -DestinationPath lambda\zip\delete_video.zip   -Force
 
 # Enviar para o S3
 aws s3 cp ./lambda/zip/upload_video.zip s3://setup-bucket-{ID_DA_CONTA}/upload_video.zip
 aws s3 cp ./lambda/zip/get_result.zip s3://setup-bucket-{ID_DA_CONTA}/get_result.zip
+aws s3 cp ./lambda/zip/get_history.zip s3://setup-bucket-{ID_DA_CONTA}/get_history.zip
+aws s3 cp ./lambda/zip/delete_video.zip s3://setup-bucket-{ID_DA_CONTA}/delete_video.zip
 ```
 
 ---
@@ -115,7 +119,7 @@ aws ssm start-session --target {INSTANCE_ID}
 
 ```bash
 # Aguardar o UserData terminar
-cat ~/ready.txt   # deve mostrar "BUILD_INSTANCE_READY"
+sudo cat /home/ec2-user/ready.txt   # deve mostrar "BUILD_INSTANCE_READY"
 
 # Clonar o repositório
 cd ~
