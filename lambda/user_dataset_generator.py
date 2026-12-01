@@ -11,20 +11,20 @@ import boto3
 import pandas as pd
 
 # =========================================================
-# AWS
+# AWS — via variáveis de ambiente (definidas no CFN)
 # =========================================================
 
 s3 = boto3.client("s3")
 
-RAW_BUCKET = "raw-video-bucket-511999689174"
-TRUSTED_BUCKET = "trusted-video-bucket-511999689174"
+RAW_BUCKET     = os.environ.get("RAW_BUCKET")
+TRUSTED_BUCKET = os.environ.get("TRUSTED_BUCKET")
 
 # =========================================================
 # CONFIGURAÇÕES
 # =========================================================
 
-# Modelo YOLO Pose
-MODEL_PATH = "yolov8n-pose.pt"
+# Modelo YOLO Pose (deve estar na raiz da imagem Docker)
+MODEL_PATH = "/var/task/yolov8n-pose.pt"
 
 # Processar 1 frame a cada N frames
 FRAME_SKIP = 5
@@ -54,7 +54,7 @@ KEYPOINT_NAMES = {
 }
 
 # =========================================================
-# CARREGAR MODELO
+# CARREGAR MODELO — no cold start da Lambda
 # =========================================================
 
 print("INFO | Carregando YOLO Pose")
@@ -67,19 +67,20 @@ print("INFO | Modelo carregado")
 # PROCESSAMENTO
 # =========================================================
 
-def process_video(video_path):
+def process_video(video_path, consentido=False):
 
     video_name = os.path.basename(video_path)
 
     output_csv = f"/tmp/{video_name}.csv"
 
     if not os.path.exists(video_path):
-
         print(f"ERRO | Video nao encontrado | {video_path}")
-
-        raise Exception("Video nao encontrado")
+        raise FileNotFoundError(f"Video nao encontrado: {video_path}")
 
     cap = cv2.VideoCapture(video_path)
+
+    if not cap.isOpened():
+        raise RuntimeError(f"Nao foi possivel abrir o video: {video_path}")
 
     all_data = []
 
@@ -103,7 +104,6 @@ def process_video(video_path):
         # =================================================
 
         if frame_id % FRAME_SKIP != 0:
-
             frame_id += 1
             continue
 
@@ -121,42 +121,29 @@ def process_video(video_path):
         # VERIFICAR KEYPOINTS
         # =================================================
 
-        if result.keypoints is not None and len(result.keypoints.xy) > 0:
+        if result.keypoints is None or len(result.keypoints.xy) == 0:
+            frame_id += 1
+            continue
 
-            keypoints = result.keypoints.xy.cpu().numpy()
+        # =================================================
+        # KEYPOINTS DE TODAS AS PESSOAS, IGUAL AO TREINO
+        # Coordenadas normalizadas, sem filtro de confiança, uma linha
+        # por pessoa (person_id). A escolha da pessoa principal é feita
+        # na inferência pelo mesmo código do treino
+        # (alignfit.atributos.selecionar_pessoa_principal).
+        # =================================================
 
-            # =============================================
-            # PERCORRER PESSOAS
-            # =============================================
-
-            for person_id, person_keypoints in enumerate(keypoints):
-
-                row = {
-
-                    "video": video_name,
-                    "frame": frame_id,
-                    "person_id": person_id
-                }
-
-                # =========================================
-                # KEYPOINTS NORMALIZADOS
-                # =========================================
-
-                for kp_id, (x, y) in enumerate(person_keypoints):
-
-                    body_part = KEYPOINT_NAMES[kp_id]
-
-                    x_norm = float(x / width)
-                    y_norm = float(y / height)
-
-                    row[f"{body_part}_x"] = x_norm
-                    row[f"{body_part}_y"] = y_norm
-
-                # =========================================
-                # ADICIONAR AO DATASET
-                # =========================================
-
-                all_data.append(row)
+        for person_id, person_keypoints in enumerate(result.keypoints.xy.cpu().numpy()):
+            row = {
+                "video":     video_name,
+                "frame":     frame_id,
+                "person_id": person_id,
+            }
+            for kp_id, (x, y) in enumerate(person_keypoints):
+                body_part = KEYPOINT_NAMES[kp_id]
+                row[f"{body_part}_x"] = float(x / width)
+                row[f"{body_part}_y"] = float(y / height)
+            all_data.append(row)
 
         frame_id += 1
 
@@ -165,6 +152,16 @@ def process_video(video_path):
     # =====================================================
 
     cap.release()
+
+    # =====================================================
+    # VALIDAR DADOS
+    # =====================================================
+
+    if not all_data:
+        raise ValueError(
+            f"Nenhum keypoint detectado no video: {video_name}. "
+            "Verifique se o corpo está visível no vídeo."
+        )
 
     # =====================================================
     # CRIAR DATAFRAME
@@ -176,30 +173,38 @@ def process_video(video_path):
     # SALVAR CSV
     # =====================================================
 
-    df.to_csv(
-        output_csv,
-        index=False
-    )
+    df.to_csv(output_csv, index=False)
 
     # =====================================================
     # ENVIAR CSV PARA TRUSTED
     # =====================================================
 
-    trusted_key = f"datasets/{video_name}.csv"
+    # A pasta acompanha o consentimento: sem consentimento, os keypoints são
+    # apagados pela Lambda de inferência logo após a análise.
+    pasta = "com-consentimento" if consentido else "sem-consentimento"
+    trusted_key = f"datasets/{pasta}/{video_name}.csv"
 
-    s3.upload_file(
-        output_csv,
-        TRUSTED_BUCKET,
-        trusted_key
-    )
+    s3.upload_file(output_csv, TRUSTED_BUCKET, trusted_key)
+
+    # =====================================================
+    # CLEANUP TEMPORÁRIO
+    # =====================================================
+
+    try:
+        os.remove(video_path)
+        os.remove(output_csv)
+    except OSError:
+        pass
 
     # =====================================================
     # FINALIZAÇÃO
     # =====================================================
 
-    print(f"INFO | Video processado | {video_name}")
-    print(f"INFO | Registros gerados | {len(df)}")
-    print(f"INFO | CSV enviado | s3://{TRUSTED_BUCKET}/{trusted_key}")
+    print(f"INFO | Video processado       | {video_name}")
+    print(f"INFO | Frames com keypoints   | {len(df)}")
+    print(f"INFO | CSV enviado            | s3://{TRUSTED_BUCKET}/{trusted_key}")
+
+    return trusted_key
 
 # =========================================================
 # HANDLER
@@ -216,21 +221,27 @@ def lambda_handler(event, context):
         detail = body["detail"]
 
         bucket_name = detail["bucket"]["name"]
+        object_key  = detail["object"]["key"]
 
-        object_key = detail["object"]["key"]
-
-        video_name = os.path.basename(object_key)
-
+        video_name  = os.path.basename(object_key)
         local_video = f"/tmp/{video_name}"
 
         print(f"INFO | Download video | s3://{bucket_name}/{object_key}")
 
-        s3.download_file(
-            bucket_name,
-            object_key,
-            local_video
-        )
+        s3.download_file(bucket_name, object_key, local_video)
 
-        process_video(local_video)
+        try:
+            process_video(local_video, "/com-consentimento/" in object_key)
+        except Exception as e:
+            print(f"ERRO | Falha ao processar {video_name} | {e}")
+            raise  # Re-raise para acionar a DLQ após 3 tentativas
+
+        # Sem consentimento: o vídeo é apagado logo após a extração dos
+        # keypoints. Com consentimento: permanece em videos/com-consentimento/
+        # para validação posterior pela equipe. (Se o processamento falhar,
+        # a regra de ciclo de vida do bucket Raw apaga o vídeo em 1 dia.)
+        if "/com-consentimento/" not in object_key:
+            s3.delete_object(Bucket=bucket_name, Key=object_key)
+            print(f"INFO | Video apagado (sem consentimento) | s3://{bucket_name}/{object_key}")
 
     print("INFO | Processamento finalizado")

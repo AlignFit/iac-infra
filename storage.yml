@@ -3,10 +3,58 @@ AWSTemplateFormatVersion: "2010-09-09"
 Description: Storage Align Fit
 
 Resources:
+  # -------------------------------------------------------
+  # Vídeos brutos enviados pelos usuários
+  # -------------------------------------------------------
   RawBucket:
     Type: AWS::S3::Bucket
     Properties:
-      BucketName: !Sub raw-video-bucket-${AWS::AccountId}
+      BucketName: !Sub raw-s3-${AWS::AccountId}
+
+      NotificationConfiguration:
+        EventBridgeConfiguration:
+          EventBridgeEnabled: true
+
+      # Rede de segurança para a política de consentimento: vídeos sem
+      # consentimento são apagados pela Lambda após a análise; se o
+      # processamento falhar, esta regra os apaga em 1 dia.
+      LifecycleConfiguration:
+        Rules:
+          - Id: ApagarVideosSemConsentimento
+            Status: Enabled
+            Prefix: videos/sem-consentimento/
+            ExpirationInDays: 1
+
+      CorsConfiguration:
+        CorsRules:
+          - AllowedOrigins:
+              - "*"
+            AllowedMethods:
+              - PUT
+            AllowedHeaders:
+              - "*"
+            MaxAge: 3000
+
+      Tags:
+        - Key: Name
+          Value: RawBucket
+
+  # -------------------------------------------------------
+  # CSVs de keypoints extraídos pelo YOLO
+  # -------------------------------------------------------
+  ClientBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub client-s3-${AWS::AccountId}
+
+      # Keypoints sem consentimento: apagados pela Lambda de inferência;
+      # esta regra cobre os casos em que a inferência falha.
+      LifecycleConfiguration:
+        Rules:
+          - Id: ApagarKeypointsSemConsentimento
+            Status: Enabled
+            Prefix: datasets/sem-consentimento/
+            ExpirationInDays: 1
 
       NotificationConfiguration:
         EventBridgeConfiguration:
@@ -14,25 +62,48 @@ Resources:
 
       Tags:
         - Key: Name
-          Value: RawVideoBucket
+          Value: ClientBucket
 
-  TrustedBucket:
+  # -------------------------------------------------------
+  # Modelos de ML treinados (.pkl)
+  # -------------------------------------------------------
+  ModelsBucket:
     Type: AWS::S3::Bucket
     Properties:
-      BucketName: !Sub trusted-video-bucket-${AWS::AccountId}
+      BucketName: !Sub model-s3-${AWS::AccountId}
 
       Tags:
         - Key: Name
-          Value: TrustedVideoBucket
+          Value: ModelsBucket
 
-  ClientBucket:
+  # -------------------------------------------------------
+  # Resultados de inferência em JSON (polling pelo frontend)
+  # -------------------------------------------------------
+  ResultsBucket:
     Type: AWS::S3::Bucket
     Properties:
-      BucketName: !Sub client-video-bucket-${AWS::AccountId}
+      BucketName: !Sub result-s3-${AWS::AccountId}
+
+      # Permitir acesso público (necessário para Grafana Infinity)
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: false
+        BlockPublicPolicy: false
+        IgnorePublicAcls: false
+        RestrictPublicBuckets: false
+
+      CorsConfiguration:
+        CorsRules:
+          - AllowedOrigins:
+              - "*"
+            AllowedMethods:
+              - GET
+            AllowedHeaders:
+              - "*"
+            MaxAge: 3000
 
       Tags:
         - Key: Name
-          Value: ClientVideoBucket
+          Value: ResultsBucket
 
 Outputs:
   RawBucketName:
@@ -40,12 +111,17 @@ Outputs:
     Export:
       Name: RawBucketName
 
-  TrustedBucketName:
-    Value: !Ref TrustedBucket
-    Export:
-      Name: TrustedBucketName
-
   ClientBucketName:
     Value: !Ref ClientBucket
     Export:
       Name: ClientBucketName
+
+  ModelsBucketName:
+    Value: !Ref ModelsBucket
+    Export:
+      Name: ModelsBucketName
+
+  ResultsBucketName:
+    Value: !Ref ResultsBucket
+    Export:
+      Name: ResultsBucketName
